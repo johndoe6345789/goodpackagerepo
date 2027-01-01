@@ -13,31 +13,31 @@ class RegistryV2Ctrl : public drogon::HttpController<RegistryV2Ctrl>
     ADD_METHOD_TO(RegistryV2Ctrl::ping, "/v2", drogon::Head);
     ADD_METHOD_TO(RegistryV2Ctrl::ping, "/v2/", drogon::Head);
     ADD_METHOD_TO(RegistryV2Ctrl::catalog, "/v2/_catalog", drogon::Get);
-    ADD_METHOD_TO(RegistryV2Ctrl::tags, "/v2/{ns}/{name}/tags/list", drogon::Get);
-    ADD_METHOD_TO(RegistryV2Ctrl::startUpload,
-                  "/v2/{ns}/{name}/blobs/uploads/", drogon::Post);
-    ADD_METHOD_TO(RegistryV2Ctrl::uploadStatus,
-                  "/v2/{ns}/{name}/blobs/uploads/{uuid}", drogon::Get);
-    ADD_METHOD_TO(RegistryV2Ctrl::uploadStatus,
-                  "/v2/{ns}/{name}/blobs/uploads/{uuid}", drogon::Head);
-    ADD_METHOD_TO(RegistryV2Ctrl::patchUpload,
-                  "/v2/{ns}/{name}/blobs/uploads/{uuid}", drogon::Patch);
-    ADD_METHOD_TO(RegistryV2Ctrl::completeUpload,
-                  "/v2/{ns}/{name}/blobs/uploads/{uuid}", drogon::Put);
-    ADD_METHOD_TO(RegistryV2Ctrl::cancelUpload,
-                  "/v2/{ns}/{name}/blobs/uploads/{uuid}", drogon::Delete);
-    ADD_METHOD_TO(RegistryV2Ctrl::headBlob,
-                  "/v2/{ns}/{name}/blobs/{digest}", drogon::Head);
-    ADD_METHOD_TO(RegistryV2Ctrl::getBlob,
-                  "/v2/{ns}/{name}/blobs/{digest}", drogon::Get);
-    ADD_METHOD_TO(RegistryV2Ctrl::headManifest,
-                  "/v2/{ns}/{name}/manifests/{ref}", drogon::Head);
-    ADD_METHOD_TO(RegistryV2Ctrl::getManifest,
-                  "/v2/{ns}/{name}/manifests/{ref}", drogon::Get);
-    ADD_METHOD_TO(RegistryV2Ctrl::putManifest,
-                  "/v2/{ns}/{name}/manifests/{ref}", drogon::Put);
-    ADD_METHOD_TO(RegistryV2Ctrl::deleteManifest,
-                  "/v2/{ns}/{name}/manifests/{ref}", drogon::Delete);
+// Repository names may have any number of parts from two up, as in
+// owner/project/image. The first part is ns, the rest is name.
+#define REPO "/v2/([^/]+)/(.+)"
+#define UPLOAD REPO "/blobs/uploads/([^/]+)"
+    ADD_METHOD_VIA_REGEX(RegistryV2Ctrl::tags, REPO "/tags/list", drogon::Get);
+    ADD_METHOD_VIA_REGEX(RegistryV2Ctrl::startUpload,
+                         REPO "/blobs/uploads/?", drogon::Post);
+    ADD_METHOD_VIA_REGEX(RegistryV2Ctrl::uploadStatus, UPLOAD, drogon::Get,
+                         drogon::Head);
+    ADD_METHOD_VIA_REGEX(RegistryV2Ctrl::patchUpload, UPLOAD, drogon::Patch);
+    ADD_METHOD_VIA_REGEX(RegistryV2Ctrl::completeUpload, UPLOAD, drogon::Put);
+    ADD_METHOD_VIA_REGEX(RegistryV2Ctrl::cancelUpload, UPLOAD, drogon::Delete);
+#define BLOB REPO "/blobs/(sha256:[a-f0-9]+)"
+    ADD_METHOD_VIA_REGEX(RegistryV2Ctrl::headBlob, BLOB, drogon::Head);
+    ADD_METHOD_VIA_REGEX(RegistryV2Ctrl::getBlob, BLOB, drogon::Get);
+#define MANIFEST REPO "/manifests/([^/]+)"
+    ADD_METHOD_VIA_REGEX(RegistryV2Ctrl::headManifest, MANIFEST, drogon::Head);
+    ADD_METHOD_VIA_REGEX(RegistryV2Ctrl::getManifest, MANIFEST, drogon::Get);
+    ADD_METHOD_VIA_REGEX(RegistryV2Ctrl::putManifest, MANIFEST, drogon::Put);
+    ADD_METHOD_VIA_REGEX(RegistryV2Ctrl::deleteManifest, MANIFEST,
+                         drogon::Delete);
+#undef REPO
+#undef UPLOAD
+#undef BLOB
+#undef MANIFEST
     METHOD_LIST_END
 
     void ping(const drogon::HttpRequestPtr&,
