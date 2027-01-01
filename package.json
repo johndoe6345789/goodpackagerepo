@@ -1,0 +1,22 @@
+{
+  "name": "goodpackagerepo",
+  "private": true,
+  "workspaces": [
+    "libraries/types",
+    "libraries/interfaces",
+    "libraries/translations",
+    "libraries/hooks",
+    "libraries/components",
+    "libraries/redux/*",
+    "libraries/components/m3",
+    "libraries/scss",
+    "frontend"
+  ],
+  "overrides": {
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "monaco-editor": "0.53.0"
+  }
+}

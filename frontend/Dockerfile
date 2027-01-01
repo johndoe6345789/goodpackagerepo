@@ -1,51 +1,37 @@
-FROM node:18-alpine AS base
+# Build from the repository root, after scripts/fetch-libraries.sh has checked
+# out the shared libraries. The root package.json makes them npm workspaces.
 
-# Install dependencies only when needed
-FROM base AS deps
-RUN apk add --no-cache libc6-compat
-WORKDIR /app
+ARG NODE_IMAGE=node:22-slim
 
-COPY package.json package-lock.json* ./
+FROM ${NODE_IMAGE} AS deps
+ARG NPM_REGISTRY=https://registry.npmjs.org
+ENV NPM_CONFIG_REGISTRY=$NPM_REGISTRY
+WORKDIR /build
+COPY package.json package-lock.json ./
+COPY libraries/ libraries/
+COPY frontend/package.json frontend/
 RUN npm ci
 
-# Rebuild the source code only when needed
-FROM base AS builder
-WORKDIR /app
-COPY --from=deps /app/node_modules ./node_modules
-COPY . .
-
+FROM deps AS build
+ARG NEXT_BASE_PATH=""
+ARG BACKEND_URL=http://backend:5000
 ENV NEXT_TELEMETRY_DISABLED=1
+ENV NEXT_BASE_PATH=${NEXT_BASE_PATH}
+ENV NEXT_PUBLIC_BASE_PATH=${NEXT_BASE_PATH}
+ENV BACKEND_URL=${BACKEND_URL}
+COPY frontend/ frontend/
+RUN npm run build --workspace frontend
 
-# Ensure public directory exists (Next.js may not create it if no static assets)
-RUN mkdir -p public
-
-RUN npm run build
-
-# Production image, copy all the files and run next
-FROM base AS runner
+# Standalone output mirrors the workspace root, so server.js is in frontend/
+FROM ${NODE_IMAGE} AS runner
 WORKDIR /app
-
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
-
-RUN addgroup --system --gid 1001 nodejs
-RUN adduser --system --uid 1001 nextjs
-
-COPY --from=builder /app/public ./public
-
-# Set the correct permission for prerender cache
-RUN mkdir .next
-RUN chown nextjs:nodejs .next
-
-# Automatically leverage output traces to reduce image size
-COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
-COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
-
-USER nextjs
-
-EXPOSE 3000
-
 ENV PORT=3000
-ENV HOSTNAME="0.0.0.0"
-
-CMD ["node", "server.js"]
+ENV HOSTNAME=0.0.0.0
+COPY --from=build --chown=node:node /build/frontend/.next/standalone/ ./
+COPY --from=build --chown=node:node /build/frontend/.next/static ./frontend/.next/static
+COPY --from=build --chown=node:node /build/frontend/public ./frontend/public
+USER node
+EXPOSE 3000
+CMD ["node", "frontend/server.js"]

@@ -1,42 +1,125 @@
-version: '3.8'
-
+# Local stack: C++ backend (artifacts + Docker registry /v2), Next.js UI,
+# Postgres and blob storage. Everything is published on 127.0.0.1 only.
 services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: packagerepo
+      POSTGRES_USER: packagerepo
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-packagerepo}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U packagerepo -d packagerepo"]
+      interval: 5s
+      retries: 20
+
+  # Blob storage: object-store, an S3 server that requires SigV4. Neither it
+  # nor its database is published outside the compose network.
+  s3-db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: objectstore
+      POSTGRES_USER: objectstore
+      POSTGRES_PASSWORD: ${S3_DB_PASSWORD:-objectstore}
+    volumes:
+      - s3-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U objectstore -d objectstore"]
+      interval: 5s
+      retries: 20
+
+  s3:
+    image: ghcr.io/johndoe6345789/object-store:${OBJECTSTORE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      PGHOST: s3-db
+      PGPORT: "5432"
+      PGUSER: objectstore
+      PGPASSWORD: ${S3_DB_PASSWORD:-objectstore}
+      PGDATABASE: objectstore
+      S3_DB_CONN: >-
+        host=s3-db port=5432 dbname=objectstore user=objectstore
+        password=${S3_DB_PASSWORD:-objectstore}
+      S3_PORT: "9000"
+    volumes:
+      - s3-data:/data/s3
+    depends_on:
+      s3-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/health >/dev/null || exit 1"]
+      interval: 5s
+      retries: 20
+
+  # Creates the backend's access key and removes the seeded minioadmin one.
+  s3-key:
+    image: postgres:17-alpine
+    depends_on:
+      s3:
+        condition: service_healthy
+    environment:
+      PGHOST: s3-db
+      PGUSER: objectstore
+      PGPASSWORD: ${S3_DB_PASSWORD:-objectstore}
+      PGDATABASE: objectstore
+    entrypoint:
+      - psql
+      - -v
+      - ON_ERROR_STOP=1
+      - -c
+      - >-
+        INSERT INTO api_keys (access_key, secret_key, owner, permissions)
+        VALUES ('goodpackagerepo', '${S3_SECRET_KEY:-local-dev-only-s3-secret}',
+        'goodpackagerepo', 'read,write')
+        ON CONFLICT (access_key) DO NOTHING;
+        DELETE FROM api_keys WHERE access_key = 'minioadmin';
+
   backend:
     build:
       context: .
       dockerfile: backend/Dockerfile
-    ports:
-      - "5000:5000"
-    environment:
-      - DATA_DIR=/data
-      - JWT_SECRET=dev-secret-change-in-production
-      - FLASK_ENV=development
-    volumes:
-      - backend-data:/data
-    networks:
-      - app-network
     restart: unless-stopped
+    ports:
+      - "127.0.0.1:5000:5000"
+    environment:
+      PORT: "5000"
+      JWT_SECRET: ${JWT_SECRET:-local-dev-only-secret}
+      DATABASE_URL: >-
+        host=db port=5432 dbname=packagerepo user=packagerepo
+        password=${DB_PASSWORD:-packagerepo}
+      PGHOST: db
+      PGPORT: "5432"
+      PGUSER: packagerepo
+      PGPASSWORD: ${DB_PASSWORD:-packagerepo}
+      PGDATABASE: packagerepo
+      S3_ENDPOINT: http://s3:9000
+      S3_BUCKET: packagerepo
+      S3_ACCESS_KEY: goodpackagerepo
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-local-dev-only-s3-secret}
+    depends_on:
+      db:
+        condition: service_healthy
+      s3-key:
+        condition: service_completed_successfully
 
   frontend:
+    # Run scripts/fetch-libraries.sh first
     build:
-      context: ./frontend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        NEXT_BASE_PATH: ""
+        BACKEND_URL: http://backend:5000
+    restart: unless-stopped
     ports:
-      - "3000:3000"
-    environment:
-      - NEXT_PUBLIC_API_URL=
-      - BACKEND_URL=http://backend:5000
-      - NODE_ENV=production
+      - "127.0.0.1:3000:3000"
     depends_on:
       - backend
-    networks:
-      - app-network
-    restart: unless-stopped
 
 volumes:
-  backend-data:
-    driver: local
-
-networks:
-  app-network:
-    driver: bridge
+  pgdata:
+  s3-pgdata:
+  s3-data:

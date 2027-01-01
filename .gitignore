@@ -218,3 +218,6 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+
+# fetched by scripts/fetch-libraries.sh
+/libraries/

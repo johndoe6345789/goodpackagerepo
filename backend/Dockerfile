@@ -1,23 +1,56 @@
-FROM python:3.11-slim
+# syntax=docker/dockerfile:1.7
+ARG DEPS_IMAGE=debian:sid
+ARG RUNTIME_IMAGE=debian:sid-slim
 
-WORKDIR /app
+FROM ${DEPS_IMAGE} AS builder
 
-# Install dependencies
-COPY backend/requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+    ca-certificates cmake gcc-13 g++-13 git make \
+    pkg-config libssl-dev libpq-dev \
+    python3 python3-pip && \
+    update-alternatives --install \
+        /usr/bin/gcc gcc /usr/bin/gcc-13 100 && \
+    update-alternatives --install \
+        /usr/bin/g++ g++ /usr/bin/g++-13 100 && \
+    update-alternatives --install \
+        /usr/bin/cc cc /usr/bin/gcc-13 100 && \
+    pip3 install --break-system-packages \
+    "conan>=2.0,<3.0" && \
+    conan profile detect --force && \
+    rm -rf /var/lib/apt/lists/*
 
-# Copy application files
-COPY backend/app.py backend/auth.py backend/config_db.py backend/auth_sqlalchemy.py backend/config_db_sqlalchemy.py backend/models.py backend/rocksdb_store.py ./
+WORKDIR /build
+COPY backend/conanfile.txt .
 
-# Copy schema from parent directory
+ENV CONAN_SKIP_TEST=1
+RUN conan install . --build=missing \
+    -s build_type=Release \
+    -s compiler.cppstd=20 \
+    -of /build/conan
+
+COPY backend/CMakeLists.txt .
+COPY backend/src/ src/
+RUN cmake -B out \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_TOOLCHAIN_FILE=/build/conan/conan_toolchain.cmake \
+    && cmake --build out -j$(nproc)
+
+FROM ${RUNTIME_IMAGE}
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+    ca-certificates libpq5 libssl3 \
+    postgresql-client && \
+    rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /build/out/packagerepo-server /usr/bin/
 COPY schema.json /app/schema.json
+COPY backend/migrations/ /app/migrations/
+COPY backend/entrypoint.sh /app/entrypoint.sh
+RUN chmod +x /app/entrypoint.sh
 
-# Create data directory
-RUN mkdir -p /data/blobs /data/meta
-
+RUN mkdir -p /data/blobs
 ENV DATA_DIR=/data
-ENV FLASK_APP=app.py
 
 EXPOSE 5000
-
-CMD ["python", "-m", "flask", "run", "--host=0.0.0.0"]
+ENTRYPOINT ["/app/entrypoint.sh"]

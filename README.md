@@ -19,10 +19,17 @@ World's first good package repository - A schema-driven, secure, and fast artifa
 ```bash
 git clone https://github.com/johndoe6345789/goodpackagerepo.git
 cd goodpackagerepo
-docker-compose up -d
+sh scripts/fetch-libraries.sh   # shared UI libraries, pinned in libraries.lock
+docker compose up -d --build
 ```
 
-The frontend will be available at http://localhost:3000 and the backend API at http://localhost:5000.
+The frontend will be available at http://localhost:3000, and the backend API and
+Docker registry at http://localhost:5000. Registry image names have two parts
+(`localhost:5000/team/app:tag`). Blobs are stored in
+[object-store](https://github.com/johndoe6345789/object-store).
+
+The backend is now C++ (Drogon). The previous Flask app is kept in
+`legacy-flask/`; the manual setup and architecture notes below still describe it.
 
 **Default credentials**: `admin` / `admin` (change after first login!)
 
