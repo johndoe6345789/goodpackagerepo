@@ -28,8 +28,9 @@ Docker registry at http://localhost:5000. Registry image names have two parts
 (`localhost:5000/team/app:tag`). Blobs are stored in
 [object-store](https://github.com/johndoe6345789/object-store).
 
-The backend is now C++ (Drogon). The previous Flask app is kept in
-`legacy-flask/`; the manual setup and architecture notes below still describe it.
+The backend is now C++ (Drogon). The previous Flask app is preserved at the
+`legacy-flask` git tag; the manual setup and architecture notes below still
+describe it.
 
 **Default credentials**: `admin` / `admin` (change after first login!)
 
